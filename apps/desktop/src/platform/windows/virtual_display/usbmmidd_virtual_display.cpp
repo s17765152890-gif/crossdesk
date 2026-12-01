@@ -482,6 +482,46 @@ int CountUsbmmiddMonitors() {
   return count;
 }
 
+int CountConnectedUsbmmiddMonitors() {
+  const auto adapters = EnumerateUsbmmiddAdapters();
+  if (adapters.empty()) return 0;
+  const int active = static_cast<int>(std::count_if(adapters.begin(), adapters.end(),
+      [](const auto& adapter) { return adapter.attached_to_desktop; }));
+  constexpr UINT32 flags = QDC_ALL_PATHS;
+  std::vector<DISPLAYCONFIG_PATH_TARGET_INFO> targets;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    UINT32 path_count = 0, mode_count = 0;
+    if (GetDisplayConfigBufferSizes(flags, &path_count, &mode_count) != ERROR_SUCCESS)
+      return active;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+    const auto status = QueryDisplayConfig(flags, &path_count, paths.data(), &mode_count,
+                                           modes.data(), nullptr);
+    if (status == ERROR_INSUFFICIENT_BUFFER) continue;
+    if (status != ERROR_SUCCESS) return active;
+    for (UINT32 i = 0; i < path_count; ++i) {
+      const auto& path = paths[i];
+      const auto& target = path.targetInfo;
+      if (!target.targetAvailable || std::any_of(targets.begin(), targets.end(),
+          [&](const auto& seen) {
+            return seen.id == target.id && seen.adapterId.HighPart == target.adapterId.HighPart &&
+                   seen.adapterId.LowPart == target.adapterId.LowPart;
+          })) continue;
+      DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};
+      name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+      name.header.size = sizeof(name);
+      name.header.adapterId = path.sourceInfo.adapterId;
+      name.header.id = path.sourceInfo.id;
+      if (DisplayConfigGetDeviceInfo(&name.header) != ERROR_SUCCESS) continue;
+      if (std::any_of(adapters.begin(), adapters.end(), [&](const auto& adapter) {
+            return _wcsicmp(adapter.device_name.c_str(), name.viewGdiDeviceName) == 0;
+          })) targets.push_back(target);
+    }
+    return (std::max)(active, static_cast<int>(targets.size()));
+  }
+  return active;
+}
+
 std::wstring FindUsbmmiddDisplayDeviceName() {
   for (const auto& adapter : EnumerateUsbmmiddAdapters()) {
     if (adapter.attached_to_desktop) return adapter.device_name;
@@ -570,14 +610,14 @@ bool PlugUsbmmiddMonitor(const UsbmmiddPackage& package, DWORD timeout_ms,
 
 bool UnplugUsbmmiddMonitor(const UsbmmiddPackage& package, DWORD timeout_ms,
                            std::string* error) {
-  const int before = CountUsbmmiddMonitors();
+  const int before = CountConnectedUsbmmiddMonitors();
   if (before == 0) return true;
   if (!RunUsbmmiddInstaller(package, L"enableidd 0",
                             kInstallerCommandTimeoutMs, error)) {
     return false;
   }
   if (!WaitUntil(timeout_ms,
-                 [before] { return CountUsbmmiddMonitors() < before; })) {
+                 [before] { return CountConnectedUsbmmiddMonitors() < before; })) {
     SetError(error, "usbmmidd_monitor_still_attached");
     return false;
   }
@@ -698,7 +738,7 @@ bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
 }
 
 bool ReleaseUsbmmiddDisplays(int count, std::string* error) {
-  const int to_unplug = (std::min)(count, CountUsbmmiddMonitors());
+  const int to_unplug = (std::min)(count, CountConnectedUsbmmiddMonitors());
   if (to_unplug <= 0) return true;
   const UsbmmiddPackage package = LocateUsbmmiddPackage();
   if (!package.Available()) {

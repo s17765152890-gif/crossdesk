@@ -133,9 +133,9 @@ Each connection opens its own control window. The first connection uses the defa
 | Fullscreen | Enter / exit fullscreen |
 | Disconnect | End the current remote session |
 
-When both Windows endpoints support this feature, choose **Video settings → Match this monitor**. The host configures a virtual display using the physical pixel size of the monitor currently showing the remote session. The menu shows the mode Windows applied, including any fallback to a supported driver mode. After moving the session window to another monitor, restore the original display and select **Match this monitor** again.
+When both Windows endpoints support single-screen mode, choose **Video settings → Super screen · Match this monitor**. The host temporarily deactivates its physical outputs and makes the virtual display the sole primary monitor. Its requested pixel size comes from the controller's current monitor. Windows places the taskbar and application windows on the available display.
 
-The virtual display extends the host desktop. The host needs a running CrossDesk Service or administrator privileges. This feature is available in single-controller sessions, including direct IP sessions. Select **Restore original display** to turn it off, or disconnect the controller.
+The menu shows the mode that the virtual display driver applied. To match a different controller monitor, exit Super screen and enable it again. The host needs a running CrossDesk Service or administrator privileges. The feature supports single-controller sessions, including direct IP. Exiting Super screen or disconnecting restores the previous layout. If a monitor was unplugged during the session, recovery can fall back to the Windows saved configuration.
 
 When a controller connects, the host shows **Controlled** and the number of connected devices to the left of the **☰** menu in the upper-right corner of the main window. Select **Controlled** to open a dropdown listing the controllers. From there you can send a file or disconnect a session. Click outside the dropdown or press Esc to close it.
 

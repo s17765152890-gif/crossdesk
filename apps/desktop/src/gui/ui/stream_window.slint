@@ -33,8 +33,8 @@ export global StreamStrings {
     in-out property <string> mouse-sensitivity: "Pointer sensitivity";
     in-out property <string> wheel-sensitivity: "Scroll sensitivity";
     in-out property <string> remote-resolution: "Resolution";
-    in-out property <string> adapt-to-monitor: "Match this monitor";
-    in-out property <string> restore-display: "Restore original display";
+    in-out property <string> adapt-to-monitor: "Super screen · Match this monitor";
+    in-out property <string> restore-display: "Exit Super screen";
     in-out property <string> video-settings-unavailable: "The remote device does not support live video settings";
     in-out property <string> video-quality: "Video quality";
     in-out property <string> frame-rate: "Capture frame rate";
@@ -1322,7 +1322,7 @@ export component StreamWindow inherits Window {
 
                 display-button := ControlBarButton {
                     reveal-progress: root.control-content-progress;
-                    visible: root.control-content-visible;
+                    visible: root.control-content-visible && !root.adaptive-display-active;
                     action-enabled: root.control-expanded && !root.adaptive-display-active && !root.adaptive-display-pending;
                     x: root.control-buttons-x;
                     y: (parent.height - self.height) / 2;

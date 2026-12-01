@@ -70,6 +70,7 @@ struct AdaptiveDisplayRequest {
   DisplayResolution resolution{};
   bool accepted = false;
   bool revoked = false;  // Host closed a shared virtual output.
+  bool exclusive = false;
 };
 
 inline bool ValidAdaptiveDisplayRequest(const AdaptiveDisplayRequest& request) {

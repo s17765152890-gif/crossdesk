@@ -30,7 +30,7 @@ struct DisplayResolutionState {
   bool BeginAdaptive(bool enabled, DisplayResolution mode, uint64_t now) {
     uint32_t next = adaptive_requested.request_id + 1;
     if (next == 0) next = 1;
-    const AdaptiveDisplayRequest request{next, enabled, mode};
+    const AdaptiveDisplayRequest request{next, enabled, mode, false, false, true};
     if (!adaptive_supported || adaptive_pending || pending ||
         !ValidAdaptiveDisplayRequest(request))
       return false;
@@ -42,6 +42,7 @@ struct DisplayResolutionState {
   }
 
   void CompleteAdaptive(const AdaptiveDisplayRequest& response) {
+    if (!response.exclusive) return;
     if (response.revoked) {
       adaptive_actual = {};
       adaptive_pending = false;

@@ -415,6 +415,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_capturer/screen_capturer_win.cpp",
                 "apps/desktop/src/platform/windows/screen_capturer/screen_capturer_factory.cpp")
             add_files("apps/desktop/src/platform/windows/virtual_display/usbmmidd_virtual_display.cpp",
+                "apps/desktop/src/platform/windows/virtual_display/adaptive_display_topology.cpp",
                 "apps/desktop/src/platform/windows/virtual_display/virtual_display_provisioner.cpp")
             add_includedirs("apps/desktop/src/platform/windows",
                 "apps/desktop/src/platform/windows/screen_capturer",
@@ -834,7 +835,8 @@ function setup_targets()
             add_links("Advapi32", "User32", "Wtsapi32", "Gdi32", "Setupapi",
                   "d3d11", "dxgi", "RuntimeObject")
             add_files("apps/desktop/src/platform/windows/service/session_helper_main.cpp")
-            add_files("apps/desktop/src/platform/windows/virtual_display/usbmmidd_virtual_display.cpp")
+            add_files("apps/desktop/src/platform/windows/virtual_display/usbmmidd_virtual_display.cpp",
+                "apps/desktop/src/platform/windows/virtual_display/adaptive_display_topology.cpp")
             add_files("apps/desktop/resources/windows/crossdesk_session_helper.rc",
                 {defines = windows_resource_defines})
             add_includedirs("apps/desktop/src/common",

@@ -33,6 +33,12 @@ class VirtualDisplayProvisioner {
   // inside the worker would lose a Stop() racing with thread startup.
   void PrepareAcquire() { cancel_.store(false, std::memory_order_relaxed); }
   void Release();
+  // Leave the sole output attached while topology recovery is pending.
+  void Relinquish() {
+    active_.store(false);
+    via_helper_ = pending_helper_release_ = false;
+    plugged_locally_ = helper_owned_monitors_ = 0;
+  }
   bool active() const { return active_.load(std::memory_order_relaxed); }
   // Only on the provisioning thread or after joining it.
   bool OwnsAttachedMonitor() const {

@@ -25,6 +25,7 @@
 #include "screen_capture_method.h"
 #include "privacy_controller.h"
 // Relative: platform include directories stay private to the capture target.
+#include "../virtual_display/adaptive_display_topology.h"
 #include "../virtual_display/virtual_display_provisioner.h"
 #include "../service/shared_capture_configuration.h"
 #include "headless_recovery.h"
@@ -132,16 +133,18 @@ class ScreenCapturerWin : public ScreenCapturer {
     std::string replacement_name;
     int replacement_slot;
     int selected_slot;
-    std::optional<VirtualDisplayMode> existing_virtual_mode;
+    bool reused_virtual_display;
     bool switched = false;
   };
   std::mutex adaptive_display_mutex_;
   std::optional<AdaptiveDisplayCommand> adaptive_display_command_;
   std::optional<AdaptiveDisplayCommand> adaptive_display_work_;
   std::optional<AdaptiveDisplayRestore> adaptive_display_restore_;
+  AdaptiveDisplayTopology adaptive_display_topology_;
   std::optional<VirtualDisplayMode> adaptive_display_applied_;
   std::atomic<bool> cancel_adaptive_display_{false};
   bool restoring_adaptive_display_ = false;
+  ULONGLONG next_adaptive_restore_tick_ = 0;
   void ProcessAdaptiveDisplay();
   bool RestoreAdaptiveDisplay(bool restart_capture);
   bool RestartForAdaptiveDisplay(int monitor);

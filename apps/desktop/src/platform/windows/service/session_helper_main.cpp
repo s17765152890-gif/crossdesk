@@ -34,6 +34,7 @@
 #include "secure_desktop_nv12_cache.h"
 #include "service_lifetime.h"
 #include "shutdown_order.h"
+#include "adaptive_display_topology.h"
 #include "shared_capture_lifecycle.h"
 #include "shared_capture_configuration.h"
 #include "usbmmidd_policy.h"
@@ -2139,6 +2140,8 @@ void PrintUsage() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  if (argc > 1 && std::string_view(argv[1]) == crossdesk::kRestoreAdaptiveDisplayArgument)
+    return crossdesk::RunAdaptiveDisplayRecovery(argc, argv);
   const DWORD shutdown_error = crossdesk::ConfigureWindowsShutdownOrder(
       crossdesk::WindowsShutdownRole::helper);
   EnablePerMonitorDpiAwareness();

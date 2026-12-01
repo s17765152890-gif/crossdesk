@@ -53,6 +53,8 @@ bool RestoreAttachedPhysicalDisplayModes(std::string* error = nullptr);
 
 // Adapters attached to the desktop, i.e. monitors currently plugged in.
 int CountUsbmmiddMonitors();
+// Includes driver targets that are plugged in but disabled in Windows.
+int CountConnectedUsbmmiddMonitors();
 // GDI device name of an attached usbmmidd output, or empty while settling.
 std::wstring FindUsbmmiddDisplayDeviceName();
 bool IsUsbmmiddDisplayDevice(const std::wstring& device_name);

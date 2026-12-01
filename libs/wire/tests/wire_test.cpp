@@ -62,15 +62,20 @@ int main() {
 
   crossdesk::RemoteAction adaptive{};
   adaptive.type = crossdesk::ControlType::adaptive_display;
-  adaptive.adaptive_display = {1, true, {2560, 1600}};
+  adaptive.adaptive_display = {1, true, {2560, 1600}, false, false, true};
   crossdesk::RemoteAction parsed_adaptive{};
   ok &= Expect(parsed_adaptive.from_json(adaptive.to_json()) &&
                    parsed_adaptive.type == crossdesk::ControlType::adaptive_display &&
                    parsed_adaptive.adaptive_display.request_id == 1 &&
                    parsed_adaptive.adaptive_display.enabled &&
+                   parsed_adaptive.adaptive_display.exclusive &&
                    parsed_adaptive.adaptive_display.resolution ==
                        crossdesk::DisplayResolution{2560, 1600},
                "adaptive display request should carry the controller's pixel size");
+  ok &= Expect(parsed_adaptive.from_json(
+                   R"({"type":18,"adaptive_display":{"request_id":1,"enabled":true,"width":1920,"height":1080}})") &&
+                   !parsed_adaptive.adaptive_display.exclusive,
+               "legacy adaptive display commands must not opt into single-screen mode");
   adaptive.type = crossdesk::ControlType::adaptive_display_status;
   adaptive.adaptive_display = {1, true, {2560, 1440}, true};
   ok &= Expect(parsed_adaptive.from_json(adaptive.to_json()) &&

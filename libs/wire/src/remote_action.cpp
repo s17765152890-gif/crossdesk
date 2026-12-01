@@ -309,6 +309,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
       object["adaptive_display"] = {
           {"request_id", request.request_id}, {"enabled", request.enabled},
           {"width", request.resolution.width}, {"height", request.resolution.height}};
+      if (request.exclusive) object["adaptive_display"]["exclusive"] = true;
       if (action.type == ControlType::adaptive_display_status) {
         object["adaptive_display"]["accepted"] = request.accepted;
         if (request.revoked) object["adaptive_display"]["revoked"] = true;
@@ -402,7 +403,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
         object["host_info"]["display_resolutions"] =
             DisplayResolutionsJson(action.display_resolutions);
       if (action.supports_adaptive_display)
-        object["host_info"]["supports_adaptive_display"] = true;
+        object["host_info"]["supports_exclusive_adaptive_display"] = true;
       if (!action.preferred_display_resolutions.empty())
         object["host_info"]["preferred_display_resolutions"] =
             DisplayResolutionPreferencesJson(action.preferred_display_resolutions);
@@ -434,6 +435,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
             !ReadInteger(value, "height", 0, 16384, height)) return false;
         request = {uint32_t(request_id), value.at("enabled").get<bool>(),
                    {int(width), int(height)}, false};
+        request.exclusive = value.value("exclusive", false);
         if (output.type == ControlType::adaptive_display_status) {
           request.accepted = value.at("accepted").get<bool>();
           request.revoked = value.value("revoked", false);
@@ -660,7 +662,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
         ResetHostInfo(output.i);
         owns_host_info = true;
         const auto& host_info_object = object.at("host_info");
-        const auto adaptive = host_info_object.find("supports_adaptive_display");
+        const auto adaptive = host_info_object.find("supports_exclusive_adaptive_display");
         output.supports_adaptive_display = adaptive != host_info_object.end() &&
             adaptive->is_boolean() && adaptive->get<bool>();
         // A corrupt optional preference must not prevent a connection.

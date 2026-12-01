@@ -621,7 +621,10 @@ int ScreenCapturerWin::Init(const int fps, cb_desktop_data cb) {
 
 int ScreenCapturerWin::Destroy() {
   Stop();
-  if (unattended_host_) BeginVirtualDisplayRelease();
+  if (adaptive_display_restore_)
+    virtual_display_.Relinquish();
+  else if (unattended_host_)
+    BeginVirtualDisplayRelease();
   // Finish display release before the provisioner and its owner go away.
   JoinVirtualDisplayThread();
   paused_.store(false, std::memory_order_relaxed);
@@ -805,6 +808,7 @@ int ScreenCapturerWin::Start(bool show_cursor) {
   if (running_.load(std::memory_order_relaxed)) {
     return 0;
   }
+  if (adaptive_display_restore_ && !RestoreAdaptiveDisplay(false)) return -1;
   ResolveVirtualDisplayMode(!physical_mode_recovery_pending_ && physical_mode_restore_attempts_ == 0);
   native_cursor_enabled_.store(native_cursor_default_.load());
   NotifyPrivacyCapture(false);
@@ -879,9 +883,8 @@ int ScreenCapturerWin::Stop() {
   if (impl_) {
     ret = impl_->Stop();
   }
-  const bool release_adaptive = adaptive_display_restore_ &&
-      !adaptive_display_restore_->existing_virtual_mode;
-  const bool restored_adaptive = RestoreAdaptiveDisplay(false);
+  const bool had_adaptive_display = adaptive_display_restore_.has_value();
+  RestoreAdaptiveDisplay(false);
   CompleteAdaptiveDisplay(std::nullopt);
   {
     std::lock_guard lock(adaptive_display_mutex_);
@@ -899,7 +902,7 @@ int ScreenCapturerWin::Stop() {
   // unplug itself can take seconds; do not hold the UI thread for it.
   // Keep the machine host's display alive between controller connections.
   // Destroy() releases it when the host hands off or exits.
-  if (!unattended_host_ || release_adaptive || !restored_adaptive)
+  if (!unattended_host_ && !had_adaptive_display)
     BeginVirtualDisplayRelease();
   return ret;
 }
@@ -937,22 +940,17 @@ bool ScreenCapturerWin::RestartForAdaptiveDisplay(int monitor) {
 bool ScreenCapturerWin::RestoreAdaptiveDisplay(bool restart_capture) {
   if (!adaptive_display_restore_) return true;
   auto& original = *adaptive_display_restore_;
-  bool restored_mode = true;
-  const bool switched = original.switched;
-  if (original.existing_virtual_mode) {
-    VirtualDisplayMode actual;
-    std::string error;
-    if (!ApplyAdaptiveUsbmmiddMode(*original.existing_virtual_mode, &actual, &error) ||
-        actual != *original.existing_virtual_mode) {
-      LOG_WARN("Cannot restore previous virtual display mode: {}", error);
-      if (restart_capture) return false;
-      restored_mode = false;
-    }
-  } else if (restart_capture) {
-    // Detach only this session's virtual output after capture has released it.
-    if (switched && impl_) impl_->Stop();
-    virtual_display_.Release();
+  std::string error;
+  // Restore physical outputs while the virtual target is still attached.
+  if (!adaptive_display_topology_.Restore(error)) {
+    LOG_WARN("Cannot restore the original display layout: {}", error);
+    return false;
   }
+  const bool switched = original.switched;
+  const bool release_virtual = !original.reused_virtual_display ||
+      (!restart_capture && !unattended_host_);
+  if (switched && restart_capture && impl_) impl_->Stop();
+  if (release_virtual && restart_capture) virtual_display_.Release();
   const int monitor = original.selected_slot;
   {
     std::lock_guard lock(alias_mutex_);
@@ -962,7 +960,11 @@ bool ScreenCapturerWin::RestoreAdaptiveDisplay(bool restart_capture) {
     monitor_index_.store(monitor);
   }
   adaptive_display_restore_.reset();
-  if (!restart_capture || !switched) return restored_mode;
+  if (!restart_capture) {
+    if (release_virtual) BeginVirtualDisplayRelease();
+    return true;
+  }
+  if (!switched) return true;
   const bool started = RestartForAdaptiveDisplay(monitor);
   display_probe_requested_.store(true);
   return started;
@@ -980,30 +982,50 @@ void ScreenCapturerWin::ProcessAdaptiveDisplay() {
   }
   if (virtual_display_busy_.load(std::memory_order_acquire)) return;
   if (restoring_adaptive_display_) {
+    if (GetTickCount64() < next_adaptive_restore_tick_) return;
     JoinVirtualDisplayThread();
-    RestoreAdaptiveDisplay(true);
-    CompleteAdaptiveDisplay(std::nullopt);
-    restoring_adaptive_display_ = false;
+    const bool restored = RestoreAdaptiveDisplay(true);
+    if (restored) {
+      if (adaptive_display_work_ && !adaptive_display_work_->enabled)
+        CompleteAdaptiveDisplay(VirtualDisplayMode{});
+      else
+        CompleteAdaptiveDisplay(std::nullopt);
+      restoring_adaptive_display_ = false;
+    } else {
+      next_adaptive_restore_tick_ = GetTickCount64() + 1000;
+    }
     return;
   }
   if (adaptive_display_work_) {
     JoinVirtualDisplayThread();
     const auto applied = adaptive_display_applied_;
-    const auto name = GetDisplayLabel(FindUsbmmiddDisplayDeviceName());
-    if (applied && !name.empty()) {
+    std::string error;
+    if (applied && adaptive_display_topology_.UseOnly(FindUsbmmiddDisplayDeviceName(),
+            !adaptive_display_restore_->reused_virtual_display, error)) {
       const int slot = adaptive_display_restore_->selected_slot;
       adaptive_display_restore_->switched = true;
-      {
-        std::lock_guard lock(alias_mutex_);
-        replacement_display_name_ = name;
-        replacement_display_slot_ = slot;
-      }
-      if (RestartForAdaptiveDisplay(slot)) {
-        CompleteAdaptiveDisplay(applied);
-        return;
+      const auto device = FindUsbmmiddDisplayDeviceName();
+      const auto name = GetDisplayLabel(device);
+      DEVMODEW mode{};
+      mode.dmSize = sizeof(mode);
+      if (!name.empty() && EnumDisplaySettingsExW(device.c_str(), ENUM_CURRENT_SETTINGS, &mode, 0)) {
+        {
+          std::lock_guard lock(alias_mutex_);
+          replacement_display_name_ = name;
+          replacement_display_slot_ = slot;
+        }
+        if (RestartForAdaptiveDisplay(slot)) {
+          CompleteAdaptiveDisplay(VirtualDisplayMode{
+              static_cast<int>(mode.dmPelsWidth), static_cast<int>(mode.dmPelsHeight)});
+          return;
+        }
       }
     }
-    RestoreAdaptiveDisplay(true);
+    if (!error.empty()) LOG_WARN("Cannot start the single virtual display: {}", error);
+    if (!RestoreAdaptiveDisplay(true)) {
+      restoring_adaptive_display_ = true;
+      next_adaptive_restore_tick_ = GetTickCount64() + 1000;
+    }
     CompleteAdaptiveDisplay(std::nullopt);
     return;
   }
@@ -1014,43 +1036,41 @@ void ScreenCapturerWin::ProcessAdaptiveDisplay() {
     adaptive_display_command_.reset();
   }
   if (!adaptive_display_work_->enabled) {
-    if (RestoreAdaptiveDisplay(true))
+    if (RestoreAdaptiveDisplay(true)) {
       CompleteAdaptiveDisplay(VirtualDisplayMode{});
-    else
-      CompleteAdaptiveDisplay(std::nullopt);
+    } else {
+      restoring_adaptive_display_ = true;
+      next_adaptive_restore_tick_ = GetTickCount64() + 1000;
+    }
     return;
   }
   if (!adaptive_display_restore_) {
     JoinVirtualDisplayThread();
-    const int existing = CountUsbmmiddMonitors();
-    const bool reuse = virtual_display_.active() && existing == 1 &&
+    const int existing = CountConnectedUsbmmiddMonitors();
+    const bool reuse = virtual_display_.active() && existing == 1 && CountUsbmmiddMonitors() == 1 &&
         virtual_display_.OwnsAttachedMonitor();
     // Never resize or remove a virtual output created by another application.
     if ((!reuse && existing != 0) || virtual_display_ready_.load()) {
       CompleteAdaptiveDisplay(std::nullopt);
       return;
     }
-    std::optional<VirtualDisplayMode> previous;
-    if (reuse) {
-      const auto device = FindUsbmmiddDisplayDeviceName();
-      DEVMODEW mode{};
-      mode.dmSize = sizeof(mode);
-      if (device.empty() ||
-          !EnumDisplaySettingsExW(device.c_str(), ENUM_CURRENT_SETTINGS, &mode, 0)) {
+    const int slot = monitor_index_.load();
+    {
+      std::lock_guard lock(alias_mutex_);
+      if (slot < 0 || slot >= static_cast<int>(canonical_displays_.size())) {
         CompleteAdaptiveDisplay(std::nullopt);
         return;
       }
-      previous = VirtualDisplayMode{static_cast<int>(mode.dmPelsWidth),
-                                    static_cast<int>(mode.dmPelsHeight)};
     }
-    const int slot = monitor_index_.load();
-    std::lock_guard lock(alias_mutex_);
-    if (slot < 0 || slot >= static_cast<int>(canonical_displays_.size())) {
+    std::string error;
+    if (!adaptive_display_topology_.SaveOriginal(error)) {
+      LOG_WARN("Cannot prepare single virtual display: {}", error);
       CompleteAdaptiveDisplay(std::nullopt);
       return;
     }
+    std::lock_guard lock(alias_mutex_);
     adaptive_display_restore_ = AdaptiveDisplayRestore{canonical_displays_,
-        replacement_display_name_, replacement_display_slot_, slot, previous};
+        replacement_display_name_, replacement_display_slot_, slot, reuse};
   }
   JoinVirtualDisplayThread();
   virtual_display_.PrepareAcquire();
@@ -1217,6 +1237,10 @@ bool ScreenCapturerWin::RefreshIdleDisplays(const std::function<bool(size_t)>& a
   const auto now = GetTickCount64();
   if (running_.load() || !impl_ || now < next_idle_display_probe_) return false;
   next_idle_display_probe_ = now + 1000;
+  if (adaptive_display_restore_) {
+    RestoreAdaptiveDisplay(false);
+    return false;
+  }
 
   // GDI enumerates the current desktop without starting capture. Start() will
   // select the preferred capture backend after the next peer negotiates.
@@ -1405,7 +1429,7 @@ bool ScreenCapturerWin::RestartCaptureBackendAfterSecureDesktop() {
 }
 
 void ScreenCapturerWin::CheckDisplayPresence(ULONGLONG now) {
-  // An explicitly requested virtual display may coexist with physical screens.
+  // The session owns the active topology until the physical layout is restored.
   if (adaptive_display_restore_) return;
   // Topology events accelerate the next probe, but driver rebuild callbacks
   // must not flood QueryDisplayConfig. Polling also covers WGC/GDI and unplug

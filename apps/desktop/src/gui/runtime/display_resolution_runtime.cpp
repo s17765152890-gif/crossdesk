@@ -260,6 +260,8 @@ void GuiRuntime::HandleDisplayResolutionChanges() {
 void GuiRuntime::QueueAdaptiveDisplay(const std::string& id,
                                       PeerEventHandler* source,
                                       const AdaptiveDisplayRequest& request) {
+  // A legacy controller only asked to display an extended virtual monitor.
+  if (!request.exclusive) return;
   const auto epoch = display_resolution_epoch_.load();
   const auto events = ControllerEvents(id);
   if (events.get() != source || !IsAuthorizedController(id)) return;

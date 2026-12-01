@@ -171,6 +171,11 @@ class GuiRuntime : protected gui_detail::GuiState {
                                     PeerEventHandler* source,
                                     const DisplayResolutionChange& change);
   void HandleDisplayResolutionChanges();
+#ifdef _WIN32
+  void QueueAdaptiveDisplay(const std::string& id, PeerEventHandler* source,
+                            const AdaptiveDisplayRequest& request);
+  void HandleAdaptiveDisplayChanges();
+#endif
   void RestoreHostDisplayResolutions(bool force = false);
   bool ApplyHostDisplayResolution(const DisplayResolutionChange& change,
                                   std::optional<DisplayResolution> pixel_size = std::nullopt);
@@ -287,6 +292,20 @@ class GuiRuntime : protected gui_detail::GuiState {
   };
   std::mutex display_resolution_commands_mutex_;
   std::deque<PendingDisplayResolution> display_resolution_commands_;
+#ifdef _WIN32
+  struct PendingAdaptiveDisplay {
+    std::string remote_id;
+    std::weak_ptr<PeerEventHandler> source;
+    AdaptiveDisplayRequest request;
+    uint64_t epoch;
+    bool restore_for_additional_controller = false;
+  };
+  std::deque<PendingAdaptiveDisplay> adaptive_display_commands_;
+  std::optional<PendingAdaptiveDisplay> adaptive_display_pending_;
+  std::optional<PendingAdaptiveDisplay> adaptive_display_owner_;
+  std::future<std::optional<VirtualDisplayMode>> adaptive_display_result_;
+  uint64_t next_adaptive_display_restore_ = 0;
+#endif
   struct InitialDisplayResolutions {
     std::weak_ptr<PeerEventHandler> source;
     DisplayResolutionStartup state;

@@ -68,6 +68,10 @@ bool UnplugUsbmmiddMonitor(const UsbmmiddPackage& package, DWORD timeout_ms,
 // Applies a temporary mode to usbmmidd only while no physical screen is active.
 // Never persists the virtual resolution in Windows display configuration.
 bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested, std::string* error);
+// A session-owned IDD may also run alongside physical displays if it has an
+// independent Windows display source. Returns the mode Windows applied.
+bool ApplyAdaptiveUsbmmiddMode(VirtualDisplayMode requested,
+                               VirtualDisplayMode* applied, std::string* error);
 
 // Installs the driver on first use, plugs one monitor when none is attached
 // and applies |mode|. A mode failure is logged but keeps the display.

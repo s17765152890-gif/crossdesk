@@ -482,6 +482,7 @@ std::string BuildVirtualDisplayStatusResponse(VirtualDisplayJobState* job) {
   json["driver_installed"] = status.driver_installed;
   json["plugged_monitors"] = status.plugged_monitors;
   std::lock_guard<std::mutex> lock(job->mutex);
+  json["owned_monitors"] = job->plugged_by_helper;
   json["busy"] = job->busy;
   json["last_action"] = job->last_action;
   json["last_error"] = job->last_error;

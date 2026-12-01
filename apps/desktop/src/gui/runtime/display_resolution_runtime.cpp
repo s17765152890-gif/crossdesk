@@ -145,6 +145,9 @@ void GuiRuntime::RestoreHostDisplayResolutions(bool force) {
 
 void GuiRuntime::HandleDisplayResolutionChanges() {
   RestoreHostDisplayResolutions();
+#ifdef _WIN32
+  HandleAdaptiveDisplayChanges();
+#endif
   std::vector<std::pair<std::string, InitialDisplayResolutions>> initial;
   {
     std::lock_guard lock(display_resolution_commands_mutex_);
@@ -252,5 +255,93 @@ void GuiRuntime::HandleDisplayResolutionChanges() {
                          control_data_label_.c_str());
   }
 }
+
+#ifdef _WIN32
+void GuiRuntime::QueueAdaptiveDisplay(const std::string& id,
+                                      PeerEventHandler* source,
+                                      const AdaptiveDisplayRequest& request) {
+  const auto epoch = display_resolution_epoch_.load();
+  const auto events = ControllerEvents(id);
+  if (events.get() != source || !IsAuthorizedController(id)) return;
+  std::lock_guard lock(display_resolution_commands_mutex_);
+  if (adaptive_display_commands_.size() < 8)
+    adaptive_display_commands_.push_back({id, events, request, epoch});
+}
+
+void GuiRuntime::HandleAdaptiveDisplayChanges() {
+  const auto is_active = [&](const PendingAdaptiveDisplay& command) {
+    const auto source = command.source.lock();
+    return !stopping_ && command.epoch == display_resolution_epoch_.load() &&
+           source && source->IsActive() && source == ControllerEvents(command.remote_id) &&
+           IsAuthorizedController(command.remote_id);
+  };
+  const auto respond = [&](const PendingAdaptiveDisplay& command,
+                           std::optional<VirtualDisplayMode> actual) {
+    if (!is_active(command)) return;
+    RemoteAction reply;
+    reply.type = ControlType::adaptive_display_status;
+    reply.adaptive_display = command.request;
+    reply.adaptive_display.accepted = actual.has_value();
+    reply.adaptive_display.revoked =
+        actual.has_value() && command.restore_for_additional_controller;
+    if (actual) reply.adaptive_display.resolution = {actual->width, actual->height};
+    const auto message = reply.to_json();
+    SendControllerData(command.remote_id, message.data(), message.size(),
+                       control_data_label_.c_str());
+  };
+  if (adaptive_display_owner_ && !is_active(*adaptive_display_owner_)) {
+    devices_.CancelAdaptiveDisplay();
+    adaptive_display_owner_.reset();
+  }
+  if (adaptive_display_pending_ &&
+      adaptive_display_result_.wait_for(std::chrono::seconds(0)) ==
+          std::future_status::ready) {
+    const auto result = adaptive_display_result_.get();
+    const auto& command = *adaptive_display_pending_;
+    if (result.has_value() != command.request.enabled)
+      adaptive_display_owner_.reset();
+    if (result || !command.restore_for_additional_controller)
+      respond(command, result);
+    adaptive_display_pending_.reset();
+    next_display_resolution_poll_ = 0;
+  }
+  const auto now = SDL_GetTicks();
+  if (adaptive_display_owner_ && !adaptive_display_pending_ &&
+      now >= next_adaptive_display_restore_ && ConnectedControllers().size() > 1) {
+    auto restore = *adaptive_display_owner_;
+    restore.request.enabled = false;
+    restore.request.resolution = {};
+    restore.restore_for_additional_controller = true;
+    next_adaptive_display_restore_ = now + 2000;
+    adaptive_display_result_ = devices_.RequestAdaptiveDisplay(restore.request);
+    if (adaptive_display_result_.valid())
+      adaptive_display_pending_ = std::move(restore);
+  }
+  std::deque<PendingAdaptiveDisplay> commands;
+  {
+    std::lock_guard lock(display_resolution_commands_mutex_);
+    commands.swap(adaptive_display_commands_);
+  }
+  for (const auto& command : commands) {
+    if (!is_active(command)) continue;
+    const bool owns_display = adaptive_display_owner_ &&
+        adaptive_display_owner_->remote_id == command.remote_id;
+    const bool available = UserSessionFeaturesAvailable() &&
+        (command.request.enabled ? !adaptive_display_owner_ &&
+             ConnectedControllers().size() == 1 : owns_display);
+    if (adaptive_display_pending_ || !available) {
+      respond(command, std::nullopt);
+      continue;
+    }
+    adaptive_display_result_ = devices_.RequestAdaptiveDisplay(command.request);
+    if (!adaptive_display_result_.valid()) {
+      respond(command, std::nullopt);
+      continue;
+    }
+    adaptive_display_pending_ = command;
+    if (command.request.enabled) adaptive_display_owner_ = command;
+  }
+}
+#endif
 
 } // namespace crossdesk

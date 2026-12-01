@@ -2553,6 +2553,12 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     const auto& props = view.session;
     if (!props->peer_ || index < 0) return;
     {
+      std::lock_guard lock(props->display_resolution_mutex_);
+      const auto& state = props->display_resolution_;
+      if (state.adaptive_pending || ValidDisplayResolution(state.adaptive_actual))
+        return;
+    }
+    {
       std::lock_guard lock(props->remote_version_mutex_);
       if (index >= static_cast<int>(props->display_info_list_.size())) return;
     }
@@ -2677,6 +2683,8 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     {
       std::lock_guard lock(props->display_resolution_mutex_);
       auto& state = props->display_resolution_;
+      if (state.adaptive_pending || ValidDisplayResolution(state.adaptive_actual))
+        return;
       const DisplayResolutionChange selection{props->selected_display_,
           view.resolution_choices.display_key, view.resolution_choices.modes[index]};
       // Explicitly choosing the current mode also establishes a preference.
@@ -2704,6 +2712,51 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       }
     }
   });
+#ifdef _WIN32
+  stream->on_toggle_adaptive_display([this, &view] {
+    const auto& props = view.session;
+    if (!props->peer_ || props->closing_ ||
+        props->connection_status_ != MiniRtcConnectionStatus::MiniRtcConnectionConnected)
+      return;
+    RemoteAction action;
+    action.type = ControlType::adaptive_display;
+    {
+      std::lock_guard lock(props->display_resolution_mutex_);
+      auto& state = props->display_resolution_;
+      const bool enabled = !ValidDisplayResolution(state.adaptive_actual);
+      DisplayResolution resolution{};
+      if (enabled) {
+        const HWND hwnd = view.window->window().win32_hwnd();
+        const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (!hwnd || !monitor ||
+            !GetMonitorInfoW(monitor, reinterpret_cast<MONITORINFO*>(&info)) ||
+            !EnumDisplaySettingsExW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode, 0)) {
+          state.adaptive_failed = true;
+          return;
+        }
+        resolution = {static_cast<int>(mode.dmPelsWidth & ~1u),
+                      static_cast<int>(mode.dmPelsHeight & ~1u)};
+      }
+      if (!state.BeginAdaptive(enabled, resolution, SDL_GetTicks())) {
+        if (!state.adaptive_pending) state.adaptive_failed = true;
+        return;
+      }
+      action.adaptive_display = state.adaptive_requested;
+    }
+    view.window->global<ui::RemoteCursor>().invoke_reset();
+    if (controlled_remote_id_ == props->remote_id_) ui_->pointer_motion = {};
+    const auto message = action.to_json();
+    if (MiniRtcSendReliableDataFrame(props->peer_, message.data(), message.size(),
+                                    props->control_data_label_.c_str()) != 0) {
+      std::lock_guard lock(props->display_resolution_mutex_);
+      props->display_resolution_.CompleteAdaptive(action.adaptive_display);
+    }
+  });
+#endif
   stream->on_toggle_audio([this, &view] {
     const auto& props = view.session;
     if (!props->connection_established_) {
@@ -4409,6 +4462,27 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     std::lock_guard lock(props->display_resolution_mutex_);
     auto& state = props->display_resolution_;
     state.Expire(SDL_GetTicks());
+    const bool adaptive_active = ValidDisplayResolution(state.adaptive_actual);
+#ifdef _WIN32
+    stream->set_adaptive_display_visible(
+        status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
+        state.adaptive_supported);
+    stream->set_adaptive_display_active(adaptive_active);
+    stream->set_adaptive_display_pending(state.adaptive_pending);
+    std::string adaptive_feedback;
+    if (state.adaptive_failed) {
+      adaptive_feedback = localization::video_settings_failed[localization_language_index_];
+    } else if (state.adaptive_pending) {
+      adaptive_feedback = localization::adaptive_display_pending[localization_language_index_];
+    } else if (adaptive_active) {
+      adaptive_feedback = FormatResolution(state.adaptive_actual.width, state.adaptive_actual.height);
+      if (state.adaptive_actual != state.adaptive_requested.resolution) {
+        adaptive_feedback += " · ";
+        adaptive_feedback += localization::adaptive_display_fallback[localization_language_index_];
+      }
+    }
+    stream->set_adaptive_display_feedback(UiText(adaptive_feedback));
+#endif
     view.resolution_choices = {};
     int selected = -1;
     std::vector<slint::SharedString> resolutions;
@@ -4425,7 +4499,8 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
                          !resolutions.empty();
     ui::UpdateModelRows(*view.resolution_model, std::move(resolutions));
     stream->set_remote_resolution_visible(visible);
-    stream->set_remote_resolution_enabled(visible && !state.pending);
+    stream->set_remote_resolution_enabled(
+        visible && !state.pending && !state.adaptive_pending && !adaptive_active);
     stream->set_remote_resolution_index(selected);
     stream->set_remote_resolution_feedback(UiText(
         state.failed ? localization::video_settings_failed[localization_language_index_] : ""));

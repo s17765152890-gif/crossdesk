@@ -12,8 +12,10 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -57,6 +59,9 @@ class ScreenCapturerWin : public ScreenCapturer {
   std::vector<DisplayInfo> GetDisplayInfoList() override;
   int GetCurrentMonitorIndex() const override;
   bool RefreshIdleDisplays(const std::function<bool(size_t)>& accept) override;
+  std::future<std::optional<VirtualDisplayMode>> RequestAdaptiveDisplay(
+      bool enabled, VirtualDisplayMode mode);
+  void CancelAdaptiveDisplay() { cancel_adaptive_display_.store(true); }
   bool OwnsNativeCursor() const { return native_cursor_owned_.load(); }
   void SetNativeCursorPolicy(bool default_enabled, bool current_enabled) {
     native_cursor_default_.store(default_enabled);
@@ -117,6 +122,30 @@ class ScreenCapturerWin : public ScreenCapturer {
   // The management thread adopts the output once virtual_display_ready_ is
   // set, trying the same ordered backends on the replacement target.
   VirtualDisplayProvisioner virtual_display_;
+  struct AdaptiveDisplayCommand {
+    bool enabled;
+    VirtualDisplayMode mode;
+    std::promise<std::optional<VirtualDisplayMode>> completed;
+  };
+  struct AdaptiveDisplayRestore {
+    std::vector<DisplayInfo> displays;
+    std::string replacement_name;
+    int replacement_slot;
+    int selected_slot;
+    std::optional<VirtualDisplayMode> existing_virtual_mode;
+    bool switched = false;
+  };
+  std::mutex adaptive_display_mutex_;
+  std::optional<AdaptiveDisplayCommand> adaptive_display_command_;
+  std::optional<AdaptiveDisplayCommand> adaptive_display_work_;
+  std::optional<AdaptiveDisplayRestore> adaptive_display_restore_;
+  std::optional<VirtualDisplayMode> adaptive_display_applied_;
+  std::atomic<bool> cancel_adaptive_display_{false};
+  bool restoring_adaptive_display_ = false;
+  void ProcessAdaptiveDisplay();
+  bool RestoreAdaptiveDisplay(bool restart_capture);
+  bool RestartForAdaptiveDisplay(int monitor);
+  void CompleteAdaptiveDisplay(std::optional<VirtualDisplayMode> result);
   std::thread virtual_display_thread_;
   std::atomic<bool> virtual_display_ready_{false};
   std::atomic<bool> virtual_display_busy_{false};

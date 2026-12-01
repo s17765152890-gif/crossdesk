@@ -302,6 +302,19 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
     case ControlType::video_codec_status:
       object["video_codec"] = {{"encoder", action.vcs.encoder}};
       break;
+    case ControlType::adaptive_display:
+    case ControlType::adaptive_display_status: {
+      const auto& request = action.adaptive_display;
+      if (!ValidAdaptiveDisplayRequest(request)) return {};
+      object["adaptive_display"] = {
+          {"request_id", request.request_id}, {"enabled", request.enabled},
+          {"width", request.resolution.width}, {"height", request.resolution.height}};
+      if (action.type == ControlType::adaptive_display_status) {
+        object["adaptive_display"]["accepted"] = request.accepted;
+        if (request.revoked) object["adaptive_display"]["revoked"] = true;
+      }
+      break;
+    }
     case ControlType::display_resolution:
     case ControlType::display_resolution_status: {
       const auto& change = action.resolution_change;
@@ -388,6 +401,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
       if (!action.display_resolutions.empty())
         object["host_info"]["display_resolutions"] =
             DisplayResolutionsJson(action.display_resolutions);
+      if (action.supports_adaptive_display)
+        object["host_info"]["supports_adaptive_display"] = true;
       if (!action.preferred_display_resolutions.empty())
         object["host_info"]["preferred_display_resolutions"] =
             DisplayResolutionPreferencesJson(action.preferred_display_resolutions);
@@ -409,6 +424,23 @@ bool RemoteAction::FromJson(const std::string& json_string,
     output.preferred_display_resolutions.clear();
     output.type = static_cast<ControlType>(object.at("type").get<int>());
     switch (output.type) {
+      case ControlType::adaptive_display:
+      case ControlType::adaptive_display_status: {
+        const auto& value = object.at("adaptive_display");
+        auto& request = output.adaptive_display;
+        int64_t request_id = 0, width = 0, height = 0;
+        if (!ReadInteger(value, "request_id", 1, UINT32_MAX, request_id) ||
+            !ReadInteger(value, "width", 0, 16384, width) ||
+            !ReadInteger(value, "height", 0, 16384, height)) return false;
+        request = {uint32_t(request_id), value.at("enabled").get<bool>(),
+                   {int(width), int(height)}, false};
+        if (output.type == ControlType::adaptive_display_status) {
+          request.accepted = value.at("accepted").get<bool>();
+          request.revoked = value.value("revoked", false);
+        }
+        if (!ValidAdaptiveDisplayRequest(request)) return false;
+        break;
+      }
       case ControlType::display_resolution:
       case ControlType::display_resolution_status: {
         const auto& value = object.at("display_resolution");
@@ -628,6 +660,9 @@ bool RemoteAction::FromJson(const std::string& json_string,
         ResetHostInfo(output.i);
         owns_host_info = true;
         const auto& host_info_object = object.at("host_info");
+        const auto adaptive = host_info_object.find("supports_adaptive_display");
+        output.supports_adaptive_display = adaptive != host_info_object.end() &&
+            adaptive->is_boolean() && adaptive->get<bool>();
         // A corrupt optional preference must not prevent a connection.
         if (const auto preferences = host_info_object.find("preferred_display_resolutions");
             preferences != host_info_object.end())

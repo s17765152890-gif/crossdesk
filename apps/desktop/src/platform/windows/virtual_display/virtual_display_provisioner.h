@@ -34,6 +34,10 @@ class VirtualDisplayProvisioner {
   void PrepareAcquire() { cancel_.store(false, std::memory_order_relaxed); }
   void Release();
   bool active() const { return active_.load(std::memory_order_relaxed); }
+  // Only on the provisioning thread or after joining it.
+  bool OwnsAttachedMonitor() const {
+    return plugged_locally_ == 1 || helper_owned_monitors_ == 1;
+  }
   // True when Release() has something to undo. Read on the owner's thread
   // after the provisioning worker has been joined.
   bool NeedsRelease() const {
@@ -59,6 +63,7 @@ class VirtualDisplayProvisioner {
   bool pending_helper_release_ = false;
   // Monitors plugged by this process (helper-plugged ones are tracked there).
   int plugged_locally_ = 0;
+  int helper_owned_monitors_ = 0;
 };
 
 }  // namespace crossdesk

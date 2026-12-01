@@ -293,6 +293,22 @@ void PeerEventHandler::OnReceiveDataBuffer(
     return;
   }
 
+  if (remote_action.type == ControlType::adaptive_display_status) {
+    if (auto props = runtime->FindRemoteSession(remote_id);
+        props && source_id == props->control_data_label_ && !props->closing_ &&
+        props->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+      std::lock_guard lock(props->display_resolution_mutex_);
+      props->display_resolution_.CompleteAdaptive(remote_action.adaptive_display);
+    }
+    return;
+  }
+  if (remote_action.type == ControlType::adaptive_display) {
+#ifdef _WIN32
+    if (source_id == runtime->control_data_label_)
+      runtime->QueueAdaptiveDisplay(remote_id, handler, remote_action.adaptive_display);
+#endif
+    return;
+  }
   if (remote_action.type == ControlType::display_resolution_status) {
     if (auto props = runtime->FindRemoteSession(remote_id);
         props && source_id == props->control_data_label_ && !props->closing_ &&
@@ -502,6 +518,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
       if (props && source_id == props->control_data_label_) {
         std::lock_guard lock(props->display_resolution_mutex_);
         props->display_resolution_.displays = std::move(remote_action.display_resolutions);
+        props->display_resolution_.adaptive_supported = remote_action.supports_adaptive_display;
       }
       if (props && source_id == props->control_data_label_) {
         std::lock_guard lock(props->remote_version_mutex_);

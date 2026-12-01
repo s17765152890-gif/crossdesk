@@ -133,6 +133,10 @@ Each connection opens its own control window. The first connection uses the defa
 | Fullscreen | Enter / exit fullscreen |
 | Disconnect | End the current remote session |
 
+When both Windows endpoints support this feature, choose **Video settings → Match this monitor**. The host configures a virtual display using the physical pixel size of the monitor currently showing the remote session. The menu shows the mode Windows applied, including any fallback to a supported driver mode. After moving the session window to another monitor, restore the original display and select **Match this monitor** again.
+
+The virtual display extends the host desktop. The host needs a running CrossDesk Service or administrator privileges. This feature is available in single-controller sessions, including direct IP sessions. Select **Restore original display** to turn it off, or disconnect the controller.
+
 When a controller connects, the host shows **Controlled** and the number of connected devices to the left of the **☰** menu in the upper-right corner of the main window. Select **Controlled** to open a dropdown listing the controllers. From there you can send a file or disconnect a session. Click outside the dropdown or press Esc to close it.
 
 Desktop clients synchronize text clipboard contents. Configure the receiving directory under **Settings → General → File Save Path**. Closing the main window hides it and keeps the app running; use the system tray or menu-bar exit command to quit completely.

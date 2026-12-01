@@ -584,15 +584,34 @@ bool UnplugUsbmmiddMonitor(const UsbmmiddPackage& package, DWORD timeout_ms,
   return true;
 }
 
-bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
-                              std::string* error) {
-  std::wstring device;
-  for (const auto& adapter : EnumerateUsbmmiddAdapters()) {
-    if (adapter.attached_to_desktop) {
-      device = adapter.device_name;
-      break;
-    }
+namespace {
+
+bool HasIndependentDisplaySource(const std::wstring& device) {
+  UINT32 path_count = 0, mode_count = 0;
+  constexpr UINT32 flags = QDC_ONLY_ACTIVE_PATHS;
+  if (GetDisplayConfigBufferSizes(flags, &path_count, &mode_count) != ERROR_SUCCESS)
+    return false;
+  std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+  std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+  if (QueryDisplayConfig(flags, &path_count, paths.data(), &mode_count,
+                         modes.data(), nullptr) != ERROR_SUCCESS) return false;
+  int matching_targets = 0;
+  for (UINT32 i = 0; i < path_count; ++i) {
+    if (!(paths[i].flags & DISPLAYCONFIG_PATH_ACTIVE)) continue;
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+    source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+    source.header.size = sizeof(source);
+    source.header.adapterId = paths[i].sourceInfo.adapterId;
+    source.header.id = paths[i].sourceInfo.id;
+    if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS) return false;
+    if (_wcsicmp(device.c_str(), source.viewGdiDeviceName) == 0) ++matching_targets;
   }
+  return matching_targets == 1;
+}
+
+bool SetUsbmmiddMode(VirtualDisplayMode requested, VirtualDisplayMode* applied,
+                     std::string* error) {
+  const auto device = FindUsbmmiddDisplayDeviceName();
   if (device.empty()) {
     SetError(error, "usbmmidd_monitor_not_attached");
     return false;
@@ -600,7 +619,8 @@ bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
   // Recheck immediately before changing a mode: a physical monitor can return
   // while the driver is being installed/plugged. A cloned topology could resize
   // that monitor too; the capture owner will retire its fallback instead.
-  if (ValidDisplayMode(QueryAttachedPhysicalDisplayMode())) {
+  if (applied ? !HasIndependentDisplaySource(device)
+              : ValidDisplayMode(QueryAttachedPhysicalDisplayMode())) {
     SetError(error, "physical_display_present");
     return false;
   }
@@ -615,6 +635,7 @@ bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
                              0) &&
       static_cast<int>(current.dmPelsWidth) == chosen.width &&
       static_cast<int>(current.dmPelsHeight) == chosen.height) {
+    if (applied) *applied = chosen;
     return true;
   }
   DEVMODEW mode{};
@@ -629,10 +650,31 @@ bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
     SetError(error, "usbmmidd_mode_change_failed:" + std::to_string(result));
     return false;
   }
+  if (applied) {
+    DEVMODEW actual{};
+    actual.dmSize = sizeof(actual);
+    if (!EnumDisplaySettingsExW(device.c_str(), ENUM_CURRENT_SETTINGS, &actual, 0)) {
+      SetError(error, "usbmmidd_mode_query_failed");
+      return false;
+    }
+    *applied = {static_cast<int>(actual.dmPelsWidth),
+                static_cast<int>(actual.dmPelsHeight)};
+  }
   LOG_INFO("usbmmidd: display '{}' set to {}x{} (requested {}x{})",
            Narrow(device), chosen.width, chosen.height, requested.width,
            requested.height);
   return true;
+}
+
+}  // namespace
+
+bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested, std::string* error) {
+  return SetUsbmmiddMode(requested, nullptr, error);
+}
+
+bool ApplyAdaptiveUsbmmiddMode(VirtualDisplayMode requested,
+                               VirtualDisplayMode* applied, std::string* error) {
+  return SetUsbmmiddMode(requested, applied, error);
 }
 
 bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,

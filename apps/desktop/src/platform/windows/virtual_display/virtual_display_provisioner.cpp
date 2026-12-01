@@ -45,6 +45,7 @@ struct HelperVirtualDisplayStatus {
   bool package_available = false;
   bool driver_installed = false;
   int plugged_monitors = 0;
+  int owned_monitors = 0;
   bool busy = false;
   std::string last_error;
   std::string error;  // transport or helper-reported error
@@ -88,6 +89,7 @@ HelperVirtualDisplayStatus QueryHelperStatus(const std::wstring& pipe) {
   status.package_available = json.value("package_available", false);
   status.driver_installed = json.value("driver_installed", false);
   status.plugged_monitors = json.value("plugged_monitors", 0);
+  status.owned_monitors = json.value("owned_monitors", 0);
   status.busy = json.value("busy", false);
   status.last_error = json.value("last_error", std::string());
   return status;
@@ -174,13 +176,14 @@ bool VirtualDisplayProvisioner::AcquireViaHelper(VirtualDisplayMode mode,
       status.driver_installed ? kPlugTimeoutMs : kInstallAndPlugTimeoutMs;
   if (!WaitForHelperJob(pipe, timeout, cancelled, &status, error)) {
     // The helper finishes the plug on its own; Release() must undo it.
-    if (*error == "cancelled") pending_helper_release_ = true;
+    pending_helper_release_ = true;
     return false;
   }
   if (status.plugged_monitors <= 0) {
     *error = "usbmmidd_monitor_not_attached";
     return false;
   }
+  helper_owned_monitors_ = status.owned_monitors;
   return true;
 }
 
@@ -208,6 +211,7 @@ bool VirtualDisplayProvisioner::Acquire(VirtualDisplayMode mode,
     LOG_WARN("Virtual display target disappeared; recreating it");
     active_.store(false, std::memory_order_relaxed);
     via_helper_ = pending_helper_release_ = false;
+    helper_owned_monitors_ = 0;
     plugged_locally_ = 0;
   }
   bool helper_reachable = false;
@@ -272,7 +276,10 @@ void VirtualDisplayProvisioner::Release() {
       ok = WaitForHelperJob(pipe, kUnplugTimeoutMs, [] { return false; },
                             &status, &error);
     }
-    if (ok) pending_helper_release_ = false;
+    if (ok) {
+      pending_helper_release_ = false;
+      helper_owned_monitors_ = 0;
+    }
   } else {
     ok = ReleaseUsbmmiddDisplays(plugged_locally_, &error);
     if (ok) plugged_locally_ = 0;

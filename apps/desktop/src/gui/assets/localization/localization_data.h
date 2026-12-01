@@ -614,6 +614,10 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"显示帧率", {"显示帧率", "Display FPS", "FPS показа", "顯示幀率", "表示 FPS", "표시 FPS", "Anzeige-FPS", "FPS affichés", "FPS mostrados", "FPS exibidos", "Görüntü FPS", "קצב תצוגה"}},
   {"解码帧率", {"解码帧率", "Decode FPS", "FPS декодирования", "解碼幀率", "デコード FPS", "디코딩 FPS", "Dekodier-FPS", "FPS décodés", "FPS decodificados", "FPS decodificados", "Çözme FPS", "קצב פענוח"}},
   {"目标帧率", {"目标帧率", "Target FPS", "Целевой FPS", "目標幀率", "目標 FPS", "목표 FPS", "Ziel-FPS", "FPS cibles", "FPS objetivo", "FPS alvo", "Hedef FPS", "קצב יעד"}},
+  {"适配本机显示器", {"适配本机显示器", "Match this monitor", "Подстроить под этот монитор", "配合本機顯示器", "このモニターに合わせる", "이 모니터에 맞추기", "An diesen Monitor anpassen", "Adapter à cet écran", "Adaptar a este monitor", "Ajustar a este monitor", "Bu monitöre uyarla", "התאמה לצג זה"}},
+  {"恢复被控端原显示器", {"恢复被控端原显示器", "Restore original display", "Вернуть исходный экран", "還原被控端原顯示器", "元のディスプレイに戻す", "원래 디스플레이로 복원", "Ursprüngliche Anzeige wiederherstellen", "Rétablir l’écran d’origine", "Restaurar la pantalla original", "Restaurar a tela original", "Özgün ekranı geri yükle", "שחזור התצוגה המקורית"}},
+  {"正在切换显示器…", {"正在切换显示器…", "Switching displays…", "Переключение экрана…", "正在切換顯示器…", "ディスプレイを切り替え中…", "디스플레이 전환 중…", "Anzeige wird gewechselt…", "Changement d’écran…", "Cambiando de pantalla…", "Alternando a tela…", "Ekran değiştiriliyor…", "מחליף תצוגה…"}},
+  {"驱动可用分辨率", {"驱动可用分辨率", "Available driver mode", "Доступный режим драйвера", "驅動程式可用解析度", "ドライバーが対応する解像度", "드라이버에서 지원하는 해상도", "Verfügbarer Treibermodus", "Mode disponible du pilote", "Modo disponible del controlador", "Modo disponível no driver", "Kullanılabilir sürücü modu", "מצב זמין של מנהל ההתקן"}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };
@@ -930,6 +934,10 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"host_offline", "后台主机离线"},
   {"host_checking", "正在获取后台主机状态"},
   {"host_other_session", "后台主机位于其他 Windows 会话"},
+  {"adapt_to_monitor", "适配本机显示器"},
+  {"restore_original_display", "恢复被控端原显示器"},
+  {"adaptive_display_pending", "正在切换显示器…"},
+  {"adaptive_display_fallback", "驱动可用分辨率"},
 };
 inline constexpr const char* kSlintLiterals[] = {
   "此端口已被占用，",
@@ -1489,7 +1497,11 @@ inline constexpr const char* kSlintLiterals[] = {
   X(host_online) \
   X(host_offline) \
   X(host_checking) \
-  X(host_other_session)
+  X(host_other_session) \
+  X(adapt_to_monitor) \
+  X(restore_original_display) \
+  X(adaptive_display_pending) \
+  X(adaptive_display_fallback)
 
 }  // namespace localization
 }  // namespace crossdesk

@@ -60,6 +60,40 @@ int main() {
   ok &= Expect(unknown_action.to_json().empty(),
                "unknown RemoteAction type should not be serialized");
 
+  crossdesk::RemoteAction adaptive{};
+  adaptive.type = crossdesk::ControlType::adaptive_display;
+  adaptive.adaptive_display = {1, true, {2560, 1600}};
+  crossdesk::RemoteAction parsed_adaptive{};
+  ok &= Expect(parsed_adaptive.from_json(adaptive.to_json()) &&
+                   parsed_adaptive.type == crossdesk::ControlType::adaptive_display &&
+                   parsed_adaptive.adaptive_display.request_id == 1 &&
+                   parsed_adaptive.adaptive_display.enabled &&
+                   parsed_adaptive.adaptive_display.resolution ==
+                       crossdesk::DisplayResolution{2560, 1600},
+               "adaptive display request should carry the controller's pixel size");
+  adaptive.type = crossdesk::ControlType::adaptive_display_status;
+  adaptive.adaptive_display = {1, true, {2560, 1440}, true};
+  ok &= Expect(parsed_adaptive.from_json(adaptive.to_json()) &&
+                   parsed_adaptive.adaptive_display.accepted &&
+                   parsed_adaptive.adaptive_display.resolution ==
+                       crossdesk::DisplayResolution{2560, 1440},
+               "adaptive display status should report the actual driver mode");
+  adaptive.adaptive_display = {2, false, {}, true};
+  ok &= Expect(parsed_adaptive.from_json(adaptive.to_json()) &&
+                   parsed_adaptive.adaptive_display.accepted &&
+                   !parsed_adaptive.adaptive_display.enabled,
+               "adaptive display should support restoring the original output");
+  adaptive.adaptive_display.revoked = true;
+  ok &= Expect(parsed_adaptive.from_json(adaptive.to_json()) &&
+                   parsed_adaptive.adaptive_display.revoked,
+               "adaptive display status should identify a host-initiated restore");
+  ok &= Expect(!parsed_adaptive.from_json(
+                   R"({"type":18,"adaptive_display":{"request_id":1,"enabled":true,"width":16386,"height":1080}})"),
+               "adaptive display must reject dimensions outside the driver limit");
+  ok &= Expect(!parsed_adaptive.from_json(
+                   R"({"type":18,"adaptive_display":{"request_id":1,"enabled":false,"width":1920,"height":1080}})"),
+               "adaptive display must reject dimensions in a restore request");
+
   crossdesk::RemoteAction mouse{};
   mouse.type = crossdesk::ControlType::mouse;
   mouse.m = {0.25f, 0.75f, -1, crossdesk::MouseFlag::wheel_vertical};

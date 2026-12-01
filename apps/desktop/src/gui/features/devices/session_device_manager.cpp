@@ -971,6 +971,22 @@ int SessionDeviceManager::SwitchDisplay(int display_id) {
   return ret;
 }
 
+#ifdef _WIN32
+std::future<std::optional<VirtualDisplayMode>>
+SessionDeviceManager::RequestAdaptiveDisplay(const AdaptiveDisplayRequest& request) {
+  if (auto* windows = dynamic_cast<ScreenCapturerWin*>(screen_capturer_)) {
+    return windows->RequestAdaptiveDisplay(request.enabled,
+        {request.resolution.width, request.resolution.height});
+  }
+  return {};
+}
+
+void SessionDeviceManager::CancelAdaptiveDisplay() {
+  if (auto* windows = dynamic_cast<ScreenCapturerWin*>(screen_capturer_))
+    windows->CancelAdaptiveDisplay();
+}
+#endif
+
 InputOutcome SessionDeviceManager::ResetToInitialDisplay() {
   if (!screen_capturer_) {
     return InputOutcome::ignored;

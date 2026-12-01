@@ -28,6 +28,9 @@
 #include "speaker_capture_controller.h"
 #ifdef __APPLE__
 #include "platform/macos/virtual_display/headless_display.h"
+#elif defined(_WIN32)
+#include <future>
+#include "platform/windows/virtual_display/usbmmidd_policy.h"
 #endif
 
 struct SDL_AudioStream;
@@ -71,6 +74,9 @@ public:
   }
 #ifdef _WIN32
   bool OwnsNativeCursor() const;
+  std::future<std::optional<VirtualDisplayMode>> RequestAdaptiveDisplay(
+      const AdaptiveDisplayRequest& request);
+  void CancelAdaptiveDisplay();
   void SetNativeCursorPolicy(bool default_enabled, bool current_enabled);
   std::string SendServiceMouseCommand(int x, int y, int wheel, int flag);
 #endif

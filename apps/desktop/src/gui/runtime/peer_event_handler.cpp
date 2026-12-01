@@ -657,6 +657,9 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   auto action = MakeHostInformation(GetHostName(), devices_.host_display_list(),
       UserSessionFeaturesAvailable(), CROSSDESK_VERSION, kClientPlatform);
   action.display_resolutions = QueryHostDisplayResolutions();
+#ifdef _WIN32
+  action.supports_adaptive_display = UserSessionFeaturesAvailable();
+#endif
   action.preferred_display_resolutions = preferences;
   action.i.supports_video_settings = true;
   action.i.supports_high_frame_rate = ScreenCapturer::kSupportsHighFrameRate;

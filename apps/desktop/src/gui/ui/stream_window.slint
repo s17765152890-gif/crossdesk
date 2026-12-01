@@ -33,6 +33,8 @@ export global StreamStrings {
     in-out property <string> mouse-sensitivity: "Pointer sensitivity";
     in-out property <string> wheel-sensitivity: "Scroll sensitivity";
     in-out property <string> remote-resolution: "Resolution";
+    in-out property <string> adapt-to-monitor: "Match this monitor";
+    in-out property <string> restore-display: "Restore original display";
     in-out property <string> video-settings-unavailable: "The remote device does not support live video settings";
     in-out property <string> video-quality: "Video quality";
     in-out property <string> frame-rate: "Capture frame rate";
@@ -460,6 +462,11 @@ export component StreamWindow inherits Window {
     in property <bool> remote-resolution-enabled: false;
     in property <string> remote-resolution-feedback: "";
     callback change-remote-resolution(int);
+    in property <bool> adaptive-display-visible: false;
+    in property <bool> adaptive-display-active: false;
+    in property <bool> adaptive-display-pending: false;
+    in property <string> adaptive-display-feedback: "";
+    callback toggle-adaptive-display();
     in property <bool> fullscreen-enabled: false;
     in-out property <bool> fullscreen-transitioning: false;
     pure callback fullscreen-video-inset(length, length) -> length;
@@ -570,7 +577,8 @@ export component StreamWindow inherits Window {
     private property <length> settings-content-height:
         (root.video-settings-enabled && root.video-settings-feedback == "" ? 182px : 220px)
         + 2 * (18px + 4px + 27px + 8px) + (root.sensitivity-error == "" ? 0px : 28px)
-        + (root.remote-resolution-visible ? 57px + (root.remote-resolution-feedback == "" ? 0px : 32px) : 0px);
+        + (root.remote-resolution-visible ? 57px + (root.remote-resolution-feedback == "" ? 0px : 32px) : 0px)
+        + (root.adaptive-display-visible ? 36px + (root.adaptive-display-feedback == "" ? 0px : 32px) : 0px);
     private property <length> video-menu-height: min(root.settings-content-height,
         max(control.y, video.height - control.y - root.control-toolbar-height) - root.control-panel-gap);
     private property <length> video-menu-x: min(max(4px, control.x + video-button.x), video.width - root.video-menu-width - 4px);
@@ -1315,7 +1323,7 @@ export component StreamWindow inherits Window {
                 display-button := ControlBarButton {
                     reveal-progress: root.control-content-progress;
                     visible: root.control-content-visible;
-                    action-enabled: root.control-expanded;
+                    action-enabled: root.control-expanded && !root.adaptive-display-active && !root.adaptive-display-pending;
                     x: root.control-buttons-x;
                     y: (parent.height - self.height) / 2;
                     icon: FontAwesomeIcons.display;
@@ -1874,6 +1882,16 @@ export component StreamWindow inherits Window {
                         if root.remote-resolution-visible && root.remote-resolution-feedback != "": Text {
                             text: root.remote-resolution-feedback; wrap: word-wrap;
                             color: #8b8f95; font-size: 11px; height: 24px;
+                        }
+                        if root.adaptive-display-visible: SecondaryButton {
+                            text: root.adaptive-display-active ? StreamStrings.restore-display : StreamStrings.adapt-to-monitor;
+                            height: 28px;
+                            enabled: !root.adaptive-display-pending;
+                            clicked => { root.toggle-adaptive-display(); }
+                        }
+                        if root.adaptive-display-visible && root.adaptive-display-feedback != "": Text {
+                            text: root.adaptive-display-feedback;
+                            wrap: word-wrap; color: #8b8f95; font-size: 11px; height: 24px;
                         }
                         VideoSettingRow {
                             label: StreamStrings.video-quality;

@@ -20,6 +20,41 @@ struct DisplayResolutionState {
   bool failed = false;
   uint64_t request_tick = 0;
 
+  bool adaptive_supported = false;
+  bool adaptive_pending = false;
+  bool adaptive_failed = false;
+  uint64_t adaptive_request_tick = 0;
+  AdaptiveDisplayRequest adaptive_requested;
+  DisplayResolution adaptive_actual{};
+
+  bool BeginAdaptive(bool enabled, DisplayResolution mode, uint64_t now) {
+    uint32_t next = adaptive_requested.request_id + 1;
+    if (next == 0) next = 1;
+    const AdaptiveDisplayRequest request{next, enabled, mode};
+    if (!adaptive_supported || adaptive_pending || pending ||
+        !ValidAdaptiveDisplayRequest(request))
+      return false;
+    adaptive_requested = request;
+    adaptive_pending = true;
+    adaptive_failed = false;
+    adaptive_request_tick = now;
+    return true;
+  }
+
+  void CompleteAdaptive(const AdaptiveDisplayRequest& response) {
+    if (response.revoked) {
+      adaptive_actual = {};
+      adaptive_pending = false;
+      adaptive_failed = false;
+      return;
+    }
+    if (response.request_id != adaptive_requested.request_id ||
+        response.enabled != adaptive_requested.enabled) return;
+    adaptive_pending = false;
+    adaptive_failed = !response.accepted;
+    if (response.accepted) adaptive_actual = response.resolution;
+  }
+
   bool Begin(const DisplayResolutionChange &selection, uint64_t now) {
     if (pending)
       return false;
@@ -68,6 +103,11 @@ struct DisplayResolutionState {
     if (pending && now - request_tick >= 10000) {
       pending = false;
       failed = true;
+    }
+    // A first use can install and start the Windows display driver.
+    if (adaptive_pending && now - adaptive_request_tick >= 145000) {
+      adaptive_pending = false;
+      adaptive_failed = true;
     }
   }
 };

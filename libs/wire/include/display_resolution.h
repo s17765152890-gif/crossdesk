@@ -64,6 +64,23 @@ struct DisplayResolutionChange {
   bool accepted = false;
 };
 
+struct AdaptiveDisplayRequest {
+  uint32_t request_id = 0;
+  bool enabled = false;
+  DisplayResolution resolution{};
+  bool accepted = false;
+  bool revoked = false;  // Host closed a shared virtual output.
+};
+
+inline bool ValidAdaptiveDisplayRequest(const AdaptiveDisplayRequest& request) {
+  if (request.request_id == 0) return false;
+  if (request.revoked && (request.enabled || !request.accepted)) return false;
+  const auto [width, height] = request.resolution;
+  if (!request.enabled) return width == 0 && height == 0;
+  return width >= 2 && height >= 2 && width <= 16384 && height <= 16384 &&
+         width % 2 == 0 && height % 2 == 0;
+}
+
 // JSON-free boundary for native bridges that do not expose the JSON library.
 bool ParseDisplayResolutionPreferences(
     const std::string &text, std::vector<DisplayResolutionPreference> &result);

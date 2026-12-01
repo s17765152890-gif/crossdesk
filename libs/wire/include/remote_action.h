@@ -38,6 +38,8 @@ enum ControlType {
   display_resolution = 15,
   display_resolution_status = 16,
   touch_frame = 17,
+  adaptive_display = 18,
+  adaptive_display_status = 19,
 };
 
 enum MouseFlag {
@@ -253,6 +255,8 @@ struct RemoteAction {
   // Optional host information extension, also returned with resolution status.
   std::vector<DisplayResolutionInfo> display_resolutions;
   DisplayResolutionChange resolution_change;
+  AdaptiveDisplayRequest adaptive_display;
+  bool supports_adaptive_display = false;
   // Controller preferences sent with its initial host information.
   std::vector<DisplayResolutionPreference> preferred_display_resolutions;
 
